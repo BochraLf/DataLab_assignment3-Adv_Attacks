@@ -186,7 +186,7 @@ def test_robust(model, loader, attack, eps, alpha, pgd_steps, random_start=True)
 # -------------------------
 # Train (optionally adversarial)
 # -------------------------
-def train_one_epoch(model, train_loader, optimizer, adv_train, attack, eps, alpha, pgd_steps, adv_ratio, random_start):
+def train_one_epoch(model, train_loader, optimizer, adv_train, attack, eps, alpha, pgd_steps, adv_ratio, random_start, smooth_train=False, sigma=0.05):
     model.train()
     criterion = nn.NLLLoss()
 
@@ -197,6 +197,10 @@ def train_one_epoch(model, train_loader, optimizer, adv_train, attack, eps, alph
         x, y = x.to(device), y.to(device)
 
         optimizer.zero_grad(set_to_none=True)
+
+        if smooth_train:
+            noise = torch.randn_like(x) * sigma
+            x = x + noise
 
         if adv_train:
             x_adv = make_adversarial_examples(
@@ -234,6 +238,12 @@ def main():
                         help=f"Path to model weights. WARNING: the platform loads {Net.model_file}.")
     parser.add_argument("-f", "--force-train", action="store_true",
                         help="Force training even if model file already exists.")
+    
+    # Randomized smoothing
+    parser.add_argument("--smooth-train", action="store_true",
+                        help="Enable randomized smoothing during training.")
+    parser.add_argument("--sigma", type=float, default=0.05,
+                        help="Standard deviation of Gaussian noise for randomized smoothing.")
 
     # Training
     parser.add_argument("-e", "--num-epochs", type=int, default=10)
