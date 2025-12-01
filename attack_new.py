@@ -74,3 +74,66 @@ def cw_l2_attack(
     # Return adversarial example
     x_adv = 0.5 * (torch.tanh(w) + 1)
     return x_adv.detach()
+
+def nes_attack(model, x, y, eps, alpha, steps, criterion,
+               sigma=0.001, samples=50):
+    """
+    Untargeted NES (Linf):
+      Estimate gradient by querying model along random Gaussian directions,
+      then perform projected gradient ascent on the estimated gradient.
+
+      x_{t+1} = Proj_{||.||inf<=eps}( x_t + alpha * sign( g_hat ) )
+
+    Arguments:
+        model:        black-box model returning predictions or loss
+        x:            input image
+        y:            true label
+        eps:          maximum Linf perturbation
+        alpha:        step size
+        steps:        number of update iterations
+        criterion:    loss function (CE)
+        sigma:        noise magnitude for NES probing
+        samples:      number of antithetic direction pairs used per step
+    """
+
+    # Detach original input
+    x0 = x.detach()  # treated as read-only original reference
+
+    # Initialize perturbation (usually zeros)
+    x_adv = x0.clone()
+
+    for iter in range(steps):
+
+        # Initialize accumulated gradient estimate
+        g_hat = torch.zeros_like(x_adv)
+
+        # For each random direction pair
+        for i in range(samples):
+
+            # Sample Gaussian noise direction
+            u = torch.randn_like(x0)
+            u = u / torch.norm(u.view(u.size(0), -1), dim=1, keepdim=True)  # normalize
+
+            # Evaluate the model/loss at x + sigma*u
+            loss_plus  = criterion( model(x_adv + sigma*u), y )
+
+            # Evaluate at x – sigma*u
+            loss_minus = criterion( model(x_adv - sigma*u), y )
+
+            # Contribution to the gradient estimate
+            #   (loss_plus - loss_minus) * u
+            g_hat += (loss_plus - loss_minus) * u
+
+        # Normalize estimated gradient
+        g_hat = g_hat / (2 * sigma * samples)
+
+        #  Update adversarial example using sign of estimated grad
+        x_adv = x_adv + alpha * torch.sign(g_hat)
+
+        #  Project back to the Linf ball around x0
+        x_adv = x0 + torch.clamp(x_adv - x0, -eps, +eps)
+
+        # Clip to valid image range
+        x_adv = torch.clamp(x_adv, 0, 1)
+
+    return x_adv.detach()
